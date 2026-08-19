@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mp3dl</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎧</text></svg>">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true"></span>
+    <h1>mp3dl</h1>
+    <span class="version" id="version"></span>
+  </div>
+  <div class="topbar-right">
+    <span class="pill" id="potPill" title="Serveur PO token">
+      <span class="dot"></span><span id="potText">vérification…</span>
+    </span>
+  </div>
+</header>
+
+<main>
+
+  <!-- ÉTAPE 1 — choix du CSV -->
+  <section id="stepPick" class="step">
+    <div class="intro">
+      <h2>Déposez votre playlist</h2>
+      <p>
+        Un fichier CSV exporté depuis
+        <a href="https://www.chosic.com/spotify-playlist-exporter/" target="_blank" rel="noopener">Chosic</a> —
+        collez l'URL de votre playlist Spotify, exportez, déposez le fichier ici.
+      </p>
+    </div>
+
+    <div id="drop" class="dropzone" tabindex="0" role="button"
+         aria-label="Déposer un fichier CSV ou cliquer pour parcourir">
+      <svg class="drop-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 16V4m0 0L8 8m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+      </svg>
+      <p class="drop-title">Glissez votre CSV ici</p>
+      <p class="drop-sub">ou <span class="link">parcourez vos fichiers</span></p>
+      <input type="file" id="file" accept=".csv,text/csv" hidden>
+    </div>
+
+    <div id="localWrap" class="local hidden">
+      <p class="local-label">Fichiers présents dans le dossier</p>
+      <div id="localList" class="chips"></div>
+    </div>
+
+    <p id="pickError" class="error hidden"></p>
+  </section>
+
+  <!-- ÉTAPE 2 — sélection -->
+  <section id="stepSelect" class="step hidden">
+    <div class="head">
+      <div>
+        <h2 id="listTitle">Playlist</h2>
+        <p class="sub" id="listSub"></p>
+      </div>
+      <button class="btn ghost" id="changeCsv">Changer de fichier</button>
+    </div>
+
+    <div class="toolbar">
+      <div class="field grow">
+        <svg class="field-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+        </svg>
+        <input type="search" id="search" placeholder="Rechercher un titre, un artiste, un genre, 128, 8A…"
+               autocomplete="off" spellcheck="false">
+      </div>
+      <div class="field grow">
+        <svg class="field-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 12h16M4 7h10M4 17h7"/>
+        </svg>
+        <input type="text" id="range" placeholder="Plages : 74-77&amp;72&amp;70&amp;15&amp;14"
+               autocomplete="off" spellcheck="false">
+        <button class="mini" id="applyRange" title="Appliquer la sélection">Appliquer</button>
+      </div>
+    </div>
+
+    <div class="bulkbar">
+      <div class="bulk-left">
+        <label class="check-all">
+          <input type="checkbox" id="checkAll"><span></span>
+          <em id="checkAllLabel">Tout</em>
+        </label>
+        <button class="mini ghost" id="selNone">Aucun</button>
+        <button class="mini ghost" id="selVisible">Résultats affichés</button>
+        <button class="mini ghost" id="selInvert">Inverser</button>
+      </div>
+      <p class="bulk-right"><strong id="countSel">0</strong> sélectionné(s) <span id="countHint"></span></p>
+    </div>
+
+    <div class="tablewrap">
+      <table id="table">
+        <thead>
+          <tr>
+            <th class="c-check"></th>
+            <th class="c-num">#</th>
+            <th class="c-title">Titre</th>
+            <th class="c-artist">Artiste</th>
+            <th class="c-bpm">BPM</th>
+            <th class="c-key">Clé</th>
+            <th class="c-dur">Durée</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+      <p id="noResult" class="empty hidden">Aucun morceau ne correspond à cette recherche.</p>
+    </div>
+
+    <details class="options">
+      <summary>Options avancées</summary>
+      <div class="opts">
+        <label>Qualité
+          <select id="optQuality">
+            <option value="320K" selected>320 kbps CBR — matériel DJ</option>
+            <option value="0">V0 VBR (~245 kbps)</option>
+            <option value="192K">192 kbps CBR</option>
+          </select>
+        </label>
+        <label>Tag de tonalité
+          <select id="optKey">
+            <option value="camelot" selected>Camelot (8A, 5B…)</option>
+            <option value="musical">Notation classique (Gm, C…)</option>
+          </select>
+        </label>
+        <label class="switch">
+          <input type="checkbox" id="optCover" checked><span></span> Intégrer la pochette
+        </label>
+        <label class="switch">
+          <input type="checkbox" id="optOverwrite"><span></span> Retélécharger les fichiers existants
+        </label>
+      </div>
+    </details>
+
+    <div class="actionbar">
+      <p id="potWarn" class="warn hidden">
+        Le serveur PO token est arrêté : YouTube renverra une erreur 403.
+        Lancez-le puis rechargez cette page.
+      </p>
+      <button class="btn primary big" id="go" disabled>Télécharger</button>
+    </div>
+  </section>
+
+  <!-- ÉTAPE 3 — progression -->
+  <section id="stepRun" class="step hidden">
+    <div class="head">
+      <div>
+        <h2 id="runTitle">Téléchargement</h2>
+        <p class="sub" id="runSub"></p>
+      </div>
+      <button class="btn ghost" id="cancel">Arrêter</button>
+    </div>
+
+    <div class="progress"><div class="bar" id="bar"></div></div>
+
+    <ul id="log" class="log"></ul>
+
+    <div id="summary" class="summary hidden">
+      <div class="summary-head">
+        <span class="summary-icon" id="sumIcon"></span>
+        <div>
+          <h3 id="sumTitle"></h3>
+          <p id="sumText" class="sub"></p>
+        </div>
+      </div>
+      <p id="sumPath" class="path"></p>
+      <div class="summary-actions">
+        <button class="btn primary" id="openOut">Ouvrir le dossier</button>
+        <button class="btn" id="again">Télécharger d'autres titres</button>
+        <button class="btn ghost hidden" id="retry">Réessayer les échecs</button>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <span>mp3dl · GPL-3.0</span>
+  <span class="sep">·</span>
+  <a href="https://github.com/softpython2884/Mp3Utils" target="_blank" rel="noopener">Code source</a>
+  <span class="sep">·</span>
+  <span id="outPath" class="muted"></span>
+</footer>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

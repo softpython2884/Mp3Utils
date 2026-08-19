@@ -1,17 +1,23 @@
 # mp3dl
 
-![version](https://img.shields.io/badge/version-1.0.0-blue)
+![version](https://img.shields.io/badge/version-1.1.0-blue)
 ![licence](https://img.shields.io/badge/licence-GPL--3.0-green)
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
-![plateforme](https://img.shields.io/badge/plateforme-Windows-lightgrey)
+![plateforme](https://img.shields.io/badge/plateforme-Windows%20%7C%20Linux%20%7C%20macOS%20%7C%20ChromeOS-lightgrey)
 
 Télécharge en MP3 les morceaux d'un export CSV de playlist Spotify/DJ et écrit
 les colonnes du CSV comme métadonnées ID3 (BPM, Camelot, Energy…), lisibles par
 Rekordbox, Serato, Traktor et le matériel DJ.
 
+Interface web locale : déposez votre CSV, filtrez, sélectionnez, téléchargez.
+
 ```bash
-menu.bat
+./start.sh          # Linux, macOS, ChromeOS
+start.bat           # Windows
 ```
+
+L'interface s'ouvre sur `http://127.0.0.1:8770`. Rien n'est exposé au réseau :
+le serveur n'écoute que sur la boucle locale.
 
 ---
 
@@ -27,6 +33,43 @@ Aucune clé d'API n'est nécessaire. Passez par
 Le fichier [exemple.csv](exemple.csv) montre le format attendu. Seules les
 colonnes `Song`, `Artist` et `Duration` sont indispensables ; toutes les autres
 enrichissent les tags ID3 quand elles sont présentes.
+
+---
+
+## L'interface
+
+**1 · Déposez** — glissez le CSV sur la zone prévue, ou choisissez un fichier
+déjà présent dans le dossier.
+
+**2 · Sélectionnez** — trois façons de composer votre lot, combinables :
+
+| Moyen | Exemple |
+|---|---|
+| Clic sur les lignes | sélection à la souris |
+| Champ de plages | `74-77&72&71&70&68&66&64&61&15&14` |
+| Recherche | voir ci-dessous |
+
+La recherche accepte plusieurs critères à la fois (tous doivent correspondre) :
+
+| Saisie | Effet |
+|---|---|
+| `phonk` | titre, artiste, album ou genre |
+| `128` | BPM à ±1 près |
+| `120-130` | plage de BPM |
+| `8A` | tonalité Camelot |
+| `meduza 124` | artiste **et** BPM |
+
+Les boutons *Tout*, *Aucun*, *Résultats affichés* et *Inverser* agissent sur ce
+qui est filtré : cherchez `120-130`, cliquez *Résultats affichés*, et vous avez
+sélectionné tous les morceaux de cette plage de tempo. La sélection est
+conservée quand vous changez de recherche.
+
+**3 · Téléchargez** — progression morceau par morceau, puis un récapitulatif
+avec *Ouvrir le dossier*, *Télécharger d'autres titres* et, en cas d'échec,
+*Réessayer les échecs*.
+
+Un écart de durée entre le CSV et la vidéo retenue est signalé par ⚠ sur la
+ligne concernée.
 
 ---
 
@@ -103,12 +146,38 @@ deviendra probablement la voie la plus robuste.
 
 ## Installation
 
-Lancez `menu.bat` puis l'option **6**. Elle installe les paquets Python,
-vérifie Deno et ffmpeg (installation via winget si absents), puis compile le
-serveur PO token.
+Prérequis communs : **Python 3.10+**, **Node.js 20+**, **git**.
+Deno et ffmpeg sont installés par le script d'installation.
 
-Prérequis à avoir soi-même : **Python 3.10+**, **Node.js 20+**, **git**.
+### Linux, macOS, ChromeOS
 
+```bash
+git clone https://github.com/softpython2884/Mp3Utils.git
+cd Mp3Utils
+chmod +x setup.sh start.sh
+./setup.sh
+```
+
+`setup.sh` crée un environnement virtuel Python (`.venv`), installe les
+paquets, propose d'installer ffmpeg et Deno via votre gestionnaire de paquets
+(`apt`, `dnf`, `pacman`, `zypper`, `apk`, `brew`), puis compile le serveur
+PO token. Rien n'est installé sans votre accord.
+
+> Le venv n'est pas une coquetterie : sur Debian, Ubuntu et ChromeOS, `pip`
+> refuse d'écrire dans le Python système (PEP 668). Si `python3 -m venv` échoue,
+> installez `python3-venv`.
+
+Sur **ChromeOS**, travaillez dans le conteneur Linux (Crostini) ; il s'agit
+d'une Debian, `apt` fonctionne normalement.
+
+### Windows
+
+```bat
+menu.bat
+```
+
+Puis l'option **6**. Elle installe les paquets Python, vérifie Deno et ffmpeg
+(installation via winget si absents) et compile le serveur PO token.
 L'option **7** vérifie chaque brique et indique ce qui manque.
 
 > Le serveur bgutil est compilé depuis les sources. `npm ci` signale des
@@ -119,6 +188,26 @@ L'option **7** vérifie chaque brique et indique ce qui manque.
 ---
 
 ## Utilisation
+
+### Interface web
+
+```bash
+./start.sh          # Linux, macOS, ChromeOS
+start.bat           # Windows
+```
+
+Le script démarre le serveur PO token s'il ne tourne pas, puis ouvre
+l'interface. Sur Unix, le serveur PO token survit à la fermeture de
+l'interface ; `./start.sh --stop` l'arrête.
+
+| Commande | Effet |
+|---|---|
+| `./start.sh` | Interface web |
+| `./start.sh --cli` | Menu en terminal |
+| `./start.sh --stop` | Arrête le serveur PO token |
+| `MP3DL_PORT=9000 ./start.sh` | Change le port de l'interface |
+
+### Menu terminal (Windows)
 
 Le serveur PO token doit tourner (**option 4**) avant tout téléchargement. Le
 menu affiche son état en permanence et refuse de lancer un téléchargement sans
@@ -234,6 +323,10 @@ plusieurs outils DJ. Réécrire un fichier remplace ces tags sans les dupliquer.
 | `aucun résultat YouTube` | Titre introuvable en l'état | Option 3 avec une requête manuelle |
 | `écart de durée` signalé | Mauvaise version retenue | Vérifier, retélécharger via option 3 |
 | Le menu se ferme aussitôt | `menu.bat` réenregistré en LF | Réenregistrer en CRLF |
+| `externally-managed-environment` | PEP 668, pip bloqué | Utilisez `./setup.sh` (venv) |
+| `./start.sh: Permission denied` | Bit exécutable absent | `chmod +x setup.sh start.sh` |
+| `deno: command not found` après install | PATH pas rechargé | `export PATH="$HOME/.deno/bin:$PATH"` |
+| *Ouvrir le dossier* sans effet | Pas d'environnement graphique | Le chemin s'affiche à la place |
 | Serveur PO token muet | Port 4416 déjà pris | Option 5 puis 4 |
 
 ---
