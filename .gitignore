@@ -1,0 +1,11 @@
+# Fichiers telecharges : jamais versionnes
+out/
+
+# Playlists personnelles. exemple.csv est la seule exception :
+# deposez vos propres CSV ici, ils resteront hors du depot.
+*.csv
+!exemple.csv
+
+__pycache__/
+*.pyc
+.venv/

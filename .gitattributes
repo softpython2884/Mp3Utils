@@ -1,0 +1,14 @@
+# Normalisation par defaut
+* text=auto eol=lf
+
+# Windows : cmd.exe exige CRLF, sinon les labels et goto cassent
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Unix : un CR final rend le shebang invalide
+*.sh text eol=lf
+
+# Binaires
+*.mp3 binary
+*.png binary
+*.jpg binary
