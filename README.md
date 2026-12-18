@@ -1,6 +1,6 @@
 # mp3dl
 
-![version](https://img.shields.io/badge/version-1.1.0-blue)
+![version](https://img.shields.io/badge/version-1.2.0-blue)
 ![licence](https://img.shields.io/badge/licence-GPL--3.0-green)
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![plateforme](https://img.shields.io/badge/plateforme-Windows%20%7C%20Linux%20%7C%20macOS%20%7C%20ChromeOS-lightgrey)
@@ -73,81 +73,65 @@ ligne concernée.
 
 ---
 
-## Pourquoi cette configuration précise
+## Pourquoi cette configuration
 
-Télécharger de l'audio YouTube avec yt-dlp ne suffit plus à lui seul : une
-simple commande échoue aujourd'hui sur des vidéos publiques ordinaires. Empiler
-les *player clients* et bricoler des cookies ne règle rien, car ce n'est pas là
-qu'est le problème. Il y a deux causes, indépendantes du choix du client.
+En plus de yt-dlp, deux briques sont nécessaires :
 
-### Les deux causes réelles
+1. **Deno**, un runtime JavaScript. yt-dlp s'en sert pour résoudre les
+   challenges YouTube (signature, paramètre `n`) — voir
+   l'[annonce officielle](https://github.com/yt-dlp/yt-dlp/issues/15012).
+2. **`--remote-components ejs:github`**, qui télécharge le script solveur
+   exécuté par Deno. Deno seul ne suffit pas ; sans ce script :
 
-**1. yt-dlp exige désormais un runtime JavaScript externe.** Depuis
-l'[annonce officielle](https://github.com/yt-dlp/yt-dlp/issues/15012), la
-résolution des challenges YouTube (signature, paramètre `n`) se fait via un
-solveur EJS exécuté par Deno. Sans lui :
+   ```
+   WARNING: Signature solving failed
+   WARNING: n challenge solving failed
+   ```
 
-```
-WARNING: Signature solving failed
-WARNING: n challenge solving failed
-```
+### Ne pas imposer de client YouTube
 
-Deno seul ne suffit pas : le script solveur doit être téléchargé via
-`--remote-components ejs:github`.
+yt-dlp interroge YouTube à travers des *player clients* (`web`, `tv`, `mweb`…).
+Forcer celui qui marche aujourd'hui est tentant, mais YouTube les bloque les uns
+après les autres : un client imposé casse du jour au lendemain, alors que yt-dlp
+ajuste son propre choix à chaque version. mp3dl laisse donc yt-dlp choisir et se
+contente de le garder à jour.
 
-**2. YouTube exige un PO token** (proof-of-origin) sur les URLs de flux. Sans
-fournisseur de token, les formats audio renvoient `HTTP Error 403: Forbidden`.
-
-### Mesures
+### Mesures (décembre 2026)
 
 | Configuration | Réussite |
 |---|---|
-| yt-dlp seul (Deno présent, sans EJS) | échec systématique en résolution de signature |
-| + solveur EJS | **3 / 5** |
-| + serveur PO token, client par défaut | 0 / 5 — les formats `https` restent bloqués |
-| + serveur PO token + client `tv_simply` | **8 / 8** |
+| yt-dlp de juillet 2026, même avec Deno + EJS | 0 / 5 — solveur incompatible avec le player YouTube actuel |
+| yt-dlp 2026.12.12, client imposé `tv_simply` + PO token | 0 / 5 — `HTTP Error 403` |
+| yt-dlp 2026.12.12, client choisi par yt-dlp, sans EJS | les fichiers passent, avec `Signature solving failed` |
+| yt-dlp 2026.12.12, client choisi par yt-dlp + Deno + EJS | **11 / 11** |
 
-Le client `tv_simply` est le seul testé qui accepte le PO token *et* sert des
-formats téléchargeables. `mweb` et `web` échouent, `tv` renvoie
-`The page needs to be reloaded`, `android_vr` renvoie 403. Un seul client
-explicite suffit : aucune cascade n'est nécessaire.
+Les deux premières lignes donnent les deux règles : **yt-dlp à jour**, et
+**aucun client imposé**. Aucun serveur PO token n'est nécessaire.
 
-### Les quatre briques, toutes requises
+### Mise à jour automatique
 
-1. **Deno** — runtime JS
-2. **`--remote-components ejs:github`** — solveur de challenges
-3. **Serveur PO token bgutil** sur `127.0.0.1:4416`
-4. **`--extractor-args youtube:player_client=tv_simply`**
-
-Retirer n'importe laquelle ramène les 403.
+`start.bat`, `start.sh` et `menu.bat` mettent yt-dlp à jour à chaque lancement
+(quelques secondes ; sans connexion, ils continuent avec la version installée).
+L'interface affiche la version de yt-dlp et prévient si elle date de plus de
+45 jours.
 
 ### Si ça casse à nouveau
 
-YouTube modifie ses défenses régulièrement ; cette configuration est datée. Dans
-l'ordre :
-
-1. `pip install -U yt-dlp` puis relancer
-2. Vérifier que le serveur PO token répond (menu, option 7)
-3. Tester à la main pour lire l'erreur réelle :
+1. Relancer le programme, ce qui met yt-dlp à jour
+2. Tester à la main pour lire l'erreur réelle :
    ```bash
-   yt-dlp --remote-components ejs:github --extractor-args "youtube:player_client=tv_simply" -F "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+   yt-dlp --remote-components ejs:github -F "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
    ```
-4. Si `tv_simply` tombe, essayer `web_safari`, `mweb`, `tv_embedded` — un seul à
-   la fois, en changeant `BASE_YTDLP_ARGS` dans [mp3dl.py](mp3dl.py)
-5. Consulter les [issues yt-dlp](https://github.com/yt-dlp/yt-dlp/issues)
-
-Le point d'attention du moment est **SABR** : YouTube bascule progressivement
-vers ce protocole de streaming et retire les URLs directes. Le downloader SABR
-existe côté yt-dlp ([PR #13515](https://github.com/yt-dlp/yt-dlp/pull/13515))
-mais **n'est pas dans la version stable 2026.07.04**. Quand il y sera, il
-deviendra probablement la voie la plus robuste.
+3. Si la version stable n'a pas encore de correctif, essayer la version de
+   développement : `python -m pip install -U --pre "yt-dlp[default]"`
+4. Consulter les [issues yt-dlp](https://github.com/yt-dlp/yt-dlp/issues)
 
 ---
 
 ## Installation
 
-Prérequis communs : **Python 3.10+**, **Node.js 20+**, **git**.
-Deno et ffmpeg sont installés par le script d'installation.
+Seul prérequis : **Python 3.10+**. Deno et ffmpeg sont installés par le script
+d'installation.
 
 ### Linux, macOS, ChromeOS
 
@@ -159,9 +143,9 @@ chmod +x setup.sh start.sh
 ```
 
 `setup.sh` crée un environnement virtuel Python (`.venv`), installe les
-paquets, propose d'installer ffmpeg et Deno via votre gestionnaire de paquets
-(`apt`, `dnf`, `pacman`, `zypper`, `apk`, `brew`), puis compile le serveur
-PO token. Rien n'est installé sans votre accord.
+paquets, puis propose d'installer ffmpeg et Deno via votre gestionnaire de
+paquets (`apt`, `dnf`, `pacman`, `zypper`, `apk`, `brew`). Rien n'est installé
+sans votre accord.
 
 > Le venv n'est pas une coquetterie : sur Debian, Ubuntu et ChromeOS, `pip`
 > refuse d'écrire dans le Python système (PEP 668). Si `python3 -m venv` échoue,
@@ -176,14 +160,15 @@ d'une Debian, `apt` fonctionne normalement.
 menu.bat
 ```
 
-Puis l'option **6**. Elle installe les paquets Python, vérifie Deno et ffmpeg
-(installation via winget si absents) et compile le serveur PO token.
-L'option **7** vérifie chaque brique et indique ce qui manque.
+Puis l'option **4**. Elle installe les paquets Python et vérifie Deno et ffmpeg
+(installation via winget si absents). L'option **5** vérifie chaque brique et
+indique ce qui manque.
 
-> Le serveur bgutil est compilé depuis les sources. `npm ci` signale des
-> vulnérabilités dans ses dépendances de build : elles concernent la chaîne de
-> compilation d'un service qui n'écoute que sur `127.0.0.1`, sans exposition
-> réseau.
+### Depuis la version 1.1
+
+Le serveur PO token n'est plus utilisé. Vous pouvez supprimer son dossier
+(`%LOCALAPPDATA%\bgutil-pot` sous Windows, `~/.local/share/bgutil-pot`
+ailleurs) et son plugin : `python -m pip uninstall bgutil-ytdlp-pot-provider`.
 
 ---
 
@@ -196,32 +181,26 @@ L'option **7** vérifie chaque brique et indique ce qui manque.
 start.bat           # Windows
 ```
 
-Le script démarre le serveur PO token s'il ne tourne pas, puis ouvre
-l'interface. Sur Unix, le serveur PO token survit à la fermeture de
-l'interface ; `./start.sh --stop` l'arrête.
+Le script met yt-dlp à jour, puis ouvre l'interface.
 
 | Commande | Effet |
 |---|---|
 | `./start.sh` | Interface web |
 | `./start.sh --cli` | Menu en terminal |
-| `./start.sh --stop` | Arrête le serveur PO token |
 | `MP3DL_PORT=9000 ./start.sh` | Change le port de l'interface |
 
 ### Menu terminal (Windows)
 
-Le serveur PO token doit tourner (**option 4**) avant tout téléchargement. Le
-menu affiche son état en permanence et refuse de lancer un téléchargement sans
-confirmation s'il est arrêté.
+`menu.bat` met lui aussi yt-dlp à jour au lancement et affiche sa version.
 
 | Option | Effet |
 |---|---|
 | 1 | Choisir un CSV, puis les morceaux à télécharger |
 | 2 | Reprendre uniquement les échecs du dernier passage |
 | 3 | Un morceau isolé, sans CSV → `out/generic/` |
-| 4 / 5 | Démarrer / arrêter le serveur PO token |
-| 6 | Installer ou mettre à jour les dépendances |
-| 7 | Vérifier l'installation |
-| 8 | Ouvrir le dossier de sortie |
+| 4 | Installer ou mettre à jour les dépendances |
+| 5 | Vérifier l'installation |
+| 6 | Ouvrir le dossier de sortie |
 
 ### Syntaxe de sélection
 
@@ -318,8 +297,8 @@ plusieurs outils DJ. Réécrire un fichier remplace ces tags sans les dupliquer.
 
 | Symptôme | Cause | Correctif |
 |---|---|---|
-| `HTTP Error 403` sur tout | Serveur PO token arrêté | Option 4 |
-| `Signature solving failed` | Deno absent ou EJS non téléchargé | Option 6, puis 7 |
+| `HTTP Error 403` ou `Requested format is not available` sur tout | yt-dlp dépassé par un changement de YouTube | Relancer (mise à jour auto), sinon version de développement — voir plus haut |
+| `Signature solving failed` | Deno absent ou EJS non téléchargé | Option 4, puis 5 |
 | `aucun résultat YouTube` | Titre introuvable en l'état | Option 3 avec une requête manuelle |
 | `écart de durée` signalé | Mauvaise version retenue | Vérifier, retélécharger via option 3 |
 | Le menu se ferme aussitôt | `menu.bat` réenregistré en LF | Réenregistrer en CRLF |
@@ -327,7 +306,6 @@ plusieurs outils DJ. Réécrire un fichier remplace ces tags sans les dupliquer.
 | `./start.sh: Permission denied` | Bit exécutable absent | `chmod +x setup.sh start.sh` |
 | `deno: command not found` après install | PATH pas rechargé | `export PATH="$HOME/.deno/bin:$PATH"` |
 | *Ouvrir le dossier* sans effet | Pas d'environnement graphique | Le chemin s'affiche à la place |
-| Serveur PO token muet | Port 4416 déjà pris | Option 5 puis 4 |
 
 ---
 

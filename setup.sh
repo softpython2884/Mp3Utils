@@ -8,8 +8,6 @@ set -u
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VENV="$ROOT/.venv"
-POT_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/bgutil-pot"
-POT_TAG="1.3.1"
 
 if [ -t 1 ]; then
   B=$'\033[1m'; DIM=$'\033[2m'; R=$'\033[0m'
@@ -55,7 +53,7 @@ detect_pkg
 [ -n "$PKG" ] && say "${DIM}  Gestionnaire de paquets detecte : $PKG${R}"
 
 # ---------------------------------------------------------------- Python
-head2 "[1/5] Python"
+head2 "[1/4] Python"
 
 PY=""
 for c in python3 python; do
@@ -86,17 +84,17 @@ if [ ! -x "$VENV/bin/python" ]; then
 fi
 good "environnement virtuel : ${VENV#"$ROOT"/}"
 
-head2 "[2/5] Paquets Python"
+head2 "[2/4] Paquets Python"
 "$VENV/bin/python" -m pip install --quiet --upgrade pip
 if "$VENV/bin/python" -m pip install --quiet --upgrade -r "$ROOT/requirements.txt"; then
-  good "yt-dlp, mutagen et le plugin PO token installes"
+  good "yt-dlp et mutagen installes"
 else
   bad "echec de l'installation des paquets Python"
   exit 1
 fi
 
 # ---------------------------------------------------------------- ffmpeg
-head2 "[3/5] ffmpeg"
+head2 "[3/4] ffmpeg"
 if have ffmpeg; then
   good "$(ffmpeg -version 2>/dev/null | head -1 | cut -c1-56)"
 elif [ -n "$PKG" ] && ask "ffmpeg est absent. L'installer via $PKG ?"; then
@@ -107,7 +105,7 @@ else
 fi
 
 # ------------------------------------------------------------------ Deno
-head2 "[4/5] Deno (runtime JS requis par yt-dlp)"
+head2 "[4/4] Deno (runtime JS requis par yt-dlp)"
 export PATH="$HOME/.deno/bin:$PATH"
 if have deno; then
   good "$(deno --version 2>/dev/null | head -1)"
@@ -136,34 +134,6 @@ else
     say "  ${DIM}Ajoutez a votre shell : export PATH=\"\$HOME/.deno/bin:\$PATH\"${R}"
   else
     bad "Deno absent : YouTube refusera les telechargements."
-  fi
-fi
-
-# -------------------------------------------------------- serveur PO token
-head2 "[5/5] Serveur PO token"
-if [ -f "$POT_DIR/server/build/main.js" ]; then
-  good "deja installe dans $POT_DIR"
-elif ! have node; then
-  bad "Node.js absent : indispensable pour le serveur PO token."
-  [ -n "$PKG" ] && say "      Essayez : $PKG_INSTALL nodejs npm"
-elif ! have git; then
-  bad "git absent : necessaire pour recuperer le serveur."
-  [ -n "$PKG" ] && say "      Essayez : $PKG_INSTALL git"
-else
-  say "  Recuperation du serveur bgutil (~1 min)..."
-  rm -rf "$POT_DIR"
-  mkdir -p "$(dirname "$POT_DIR")"
-  if git clone --quiet --depth 1 --branch "$POT_TAG" \
-       https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git "$POT_DIR"; then
-    ( cd "$POT_DIR/server" && npm ci --silent && npx --yes tsc ) >/dev/null 2>&1
-    if [ -f "$POT_DIR/server/build/main.js" ]; then
-      good "serveur PO token compile"
-    else
-      bad "la compilation n'a pas produit build/main.js"
-      say "      Reessayez a la main : cd \"$POT_DIR/server\" && npm ci && npx tsc"
-    fi
-  else
-    bad "echec du clone"
   fi
 fi
 

@@ -1,9 +1,7 @@
-# Telechargement + extraction audio
-yt-dlp>=2026.07.04
+# Telechargement + extraction audio.
+# Les lanceurs (start.bat, start.sh, menu.bat) le mettent a jour a chaque
+# demarrage : YouTube change souvent, une version ancienne finit par echouer.
+yt-dlp>=2026.12.12
 
 # Ecriture des tags ID3
 mutagen>=1.47
-
-# Fournisseur PO token (plugin yt-dlp).
-# Le serveur Node qui l'accompagne s'installe via menu.bat option 6.
-bgutil-ytdlp-pot-provider>=1.3.1

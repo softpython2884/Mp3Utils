@@ -4,11 +4,11 @@ mp3dl - Telecharge en MP3 les morceaux d'un export CSV de playlist Spotify/DJ,
 et ecrit les colonnes du CSV comme metadonnees ID3 (tags standards + tags
 custom lisibles par le materiel DJ / Rekordbox / Serato / Traktor).
 
-Configuration de telechargement validee le 19/08/2026 :
-    yt-dlp + runtime JS Deno + solveur EJS (--remote-components ejs:github)
-    + serveur PO token bgutil (127.0.0.1:4416) + client YouTube tv_simply
+Configuration de telechargement :
+    yt-dlp a jour + runtime JS Deno + solveur EJS (--remote-components ejs:github)
 
-Ces quatre elements sont necessaires ensemble. Voir README.md pour le pourquoi.
+Le choix du client YouTube est laisse a yt-dlp, qui l'adapte a chaque version.
+Voir README.md pour le pourquoi.
 
 Copyright (C) 2026 softpython2884
 Distribue sous licence GNU GPL v3 ou ulterieure. Voir LICENSE.
@@ -25,9 +25,10 @@ import unicodedata
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 try:
     import yt_dlp
@@ -47,14 +48,15 @@ except ImportError:
 # Configuration de telechargement (ne pas modifier sans retester)
 # --------------------------------------------------------------------------
 
-POT_SERVER_URL = "http://127.0.0.1:4416"
-
 #: Arguments yt-dlp valides empiriquement. `parse_options` les convertit en
 #: options Python, ce qui garantit un comportement identique a la ligne de
 #: commande testee.
+#:
+#: Aucun client YouTube n'est impose : yt-dlp choisit lui-meme ceux qui
+#: fonctionnent, et ce choix evolue avec ses mises a jour. Forcer un client
+#: precis casse des que YouTube le bloque.
 BASE_YTDLP_ARGS = [
     "--remote-components", "ejs:github",
-    "--extractor-args", "youtube:player_client=tv_simply",
     "-f", "ba/b",
     "-x",
     "--audio-format", "mp3",
@@ -65,6 +67,10 @@ SEARCH_RESULTS = 4
 
 #: Ecart de duree tolere (secondes) entre le CSV et la video retenue.
 DURATION_TOLERANCE = 12
+
+#: Au-dela de cet age (jours), yt-dlp est probablement depasse par les
+#: changements de YouTube : c'est la cause d'echec la plus frequente.
+YTDLP_MAX_AGE_DAYS = 45
 
 
 # --------------------------------------------------------------------------
@@ -332,13 +338,30 @@ def build_ydl_opts(extra: list[str], quiet: bool = True) -> dict:
     return opts
 
 
-def pot_server_alive() -> bool:
-    """Verifie que le serveur PO token repond. Sans lui, YouTube renvoie 403."""
+def ytdlp_version() -> str:
+    """Version de yt-dlp installee, au format AAAA.MM.JJ."""
+    return yt_dlp.version.__version__
+
+
+def ytdlp_age_days() -> int | None:
+    """Age de la version de yt-dlp en jours, ou None si illisible.
+
+    Les versions de yt-dlp sont des dates : 2026.12.12 est sortie le
+    12 decembre 2026.
+    """
+    m = re.match(r"(\d{4})\.(\d{1,2})\.(\d{1,2})", ytdlp_version())
+    if not m:
+        return None
     try:
-        with urllib.request.urlopen(f"{POT_SERVER_URL}/ping", timeout=5) as r:
-            return r.status == 200
-    except (urllib.error.URLError, OSError):
-        return False
+        released = date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    except ValueError:
+        return None
+    return max(0, (date.today() - released).days)
+
+
+def ytdlp_outdated() -> bool:
+    age = ytdlp_age_days()
+    return age is not None and age > YTDLP_MAX_AGE_DAYS
 
 
 def pick_best_match(entries: list[dict], track: Track) -> dict | None:
@@ -573,13 +596,12 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  mp3dl {__version__} - telechargement MP3 depuis CSV de playlist")
     print("=" * 68)
 
-    # Le serveur PO token est indispensable : sans lui YouTube repond 403.
-    if not cfg.dry_run and not pot_server_alive():
-        print(f"\n[!] Serveur PO token injoignable sur {POT_SERVER_URL}")
-        print("    Sans lui, YouTube renvoie 403 sur la quasi-totalite des morceaux.")
-        print("    Demarrez-le via le menu (option 4) puis relancez.")
-        if input("\n    Continuer quand meme ? [o/N] ").strip().lower() not in {"o", "y"}:
-            return 2
+    # YouTube change souvent ses defenses ; un yt-dlp ancien est la cause
+    # d'echec la plus frequente. Simple avertissement, rien n'est bloque.
+    if ytdlp_outdated():
+        print(f"\n[!] yt-dlp {ytdlp_version()} date de {ytdlp_age_days()} jours.")
+        print("    Si les telechargements echouent, mettez-le a jour :")
+        print("    python -m pip install -U yt-dlp")
 
     # --- mode sans CSV --------------------------------------------------
     if cfg.query:

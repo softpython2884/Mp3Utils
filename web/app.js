@@ -10,7 +10,7 @@ const state = {
   tracks: [],        // tous les morceaux du CSV
   visible: [],       // morceaux passant le filtre courant
   selected: new Set(),   // numeros (colonne #) selectionnes
-  potOk: false,
+  ytOld: false,
   job: null,
   source: null,      // EventSource de progression
   lastOut: '',
@@ -93,11 +93,12 @@ async function loadStatus() {
     const d = await r.json();
     $('version').textContent = `v${d.version}`;
     $('outPath').textContent = d.outdir;
-    state.potOk = d.pot;
-    const pill = $('potPill');
-    pill.className = `pill ${d.pot ? 'ok' : 'off'}`;
-    $('potText').textContent = d.pot ? 'PO token actif' : 'PO token arrêté';
-    $('potWarn').classList.toggle('hidden', d.pot);
+    state.ytOld = d.ytdlp_outdated;
+    const pill = $('ytPill');
+    pill.className = `pill ${d.ytdlp_outdated ? 'off' : 'ok'}`;
+    $('ytText').textContent = d.ytdlp_outdated ? `yt-dlp ${d.ytdlp} — à mettre à jour` : `yt-dlp ${d.ytdlp}`;
+    pill.title = d.ytdlp_age == null ? 'Version de yt-dlp' : `yt-dlp ${d.ytdlp}, sorti il y a ${d.ytdlp_age} jour(s)`;
+    $('ytWarn').classList.toggle('hidden', !d.ytdlp_outdated);
   } catch { /* le serveur repondra au prochain appel */ }
 }
 
@@ -336,7 +337,7 @@ function finish(e) {
   if (e.skipped) bits.push(`${e.skipped} déjà présent${e.skipped > 1 ? 's' : ''}`);
   if (failed) bits.push(`${failed} échec${failed > 1 ? 's' : ''}`);
   $('sumText').textContent = bits.join(' · ') +
-    (failed && !state.potOk ? ' — le serveur PO token est arrêté, c’est la cause la plus probable.' : '');
+    (failed && state.ytOld ? ' — yt-dlp n’est plus à jour, c’est la cause la plus probable : relancez le programme.' : '');
 
   $('sumPath').textContent = e.outdir || state.lastOut;
   $('retry').classList.toggle('hidden', !failed);

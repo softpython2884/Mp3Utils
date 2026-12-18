@@ -187,7 +187,9 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/status":
             return self._json(200, {
                 "version": mp3dl.__version__,
-                "pot": mp3dl.pot_server_alive(),
+                "ytdlp": mp3dl.ytdlp_version(),
+                "ytdlp_age": mp3dl.ytdlp_age_days(),
+                "ytdlp_outdated": mp3dl.ytdlp_outdated(),
                 "platform": platform.system(),
                 "outdir": str(ROOT / "out"),
             })
@@ -383,10 +385,10 @@ def main(argv: list[str] | None = None) -> int:
     print("=" * 66)
     print(f"  Adresse : {url}")
     print(f"  Sortie  : {ROOT / 'out'}")
-    if mp3dl.pot_server_alive():
-        print("  Serveur PO token : ACTIF")
-    else:
-        print("  Serveur PO token : ARRETE  <- requis, sinon YouTube renvoie 403")
+    print(f"  yt-dlp  : {mp3dl.ytdlp_version()}")
+    if mp3dl.ytdlp_outdated():
+        print(f"  [!] yt-dlp date de {mp3dl.ytdlp_age_days()} jours : s'il echoue,")
+        print("      python -m pip install -U yt-dlp")
     print("\n  Ctrl+C pour arreter.\n")
 
     if not cfg.no_browser:
