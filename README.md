@@ -128,6 +128,43 @@ L'interface affiche la version de yt-dlp et prévient si elle date de plus de
 
 ---
 
+## Mode serveur
+
+Pour qu'un autre programme (par exemple
+[OpenSonora](https://github.com/softpython2884/OpenSonora)) demande des
+morceaux à mp3dl. L'interface locale n'est pas concernée.
+
+```bash
+python mp3dl_server.py                                          # cette machine seulement, port 8771
+python mp3dl_server.py --host 0.0.0.0 --token-file jeton.txt    # réseau : jeton obligatoire
+```
+
+Le fichier du jeton est créé s'il n'existe pas. Chaque requête le présente dans
+`Authorization: Bearer …`. La connexion n'est pas chiffrée : garde ce serveur
+sur ta machine ou ton réseau privé, n'ouvre pas son port sur internet.
+
+| Route | Rôle |
+|---|---|
+| `GET /v1/info` | versions, âge de yt-dlp, ffmpeg, Deno, place libre |
+| `POST /v1/parse` | `{csv}` → lignes lues |
+| `POST /v1/jobs` | `{name, csv, select}` ou `{name, tracks: [{position, columns}]}` ; 200 morceaux au maximum, un travail à la fois (`409 busy` sinon) |
+| `GET /v1/jobs`, `GET /v1/jobs/{id}` | liste, état complet |
+| `GET /v1/jobs/{id}/events` | avancement (SSE), plusieurs lecteurs, reprise avec `Last-Event-ID` |
+| `POST /v1/jobs/{id}/cancel` | arrête après le morceau en cours |
+| `GET /v1/jobs/{id}/files/{position}` | le MP3, avec son `X-Content-SHA256` |
+| `DELETE /v1/jobs/{id}/files/{position}` | efface le MP3 une fois reçu |
+
+Différences avec les fichiers de l'interface locale : pas de miniature en guise
+de pochette, et la position dans la playlist va dans `TXXX:PLAYLIST_POSITION`,
+pas dans le numéro de piste. Chaque playlist a un `opensonora.json` à côté de
+ses fichiers : version du format, nom, et par morceau la position, l'état, le
+chemin, le SHA-256, l'écart de durée en secondes et les colonnes du CSV.
+
+Un travail coupé par un arrêt du serveur reprend au redémarrage. Avec Docker,
+voir le `Dockerfile`. Tests, sans réseau : `python -m unittest discover tests`.
+
+---
+
 ## Installation
 
 Seul prérequis : **Python 3.10+**. Deno et ffmpeg sont installés par le script
