@@ -160,6 +160,9 @@ pas dans le numéro de piste. Chaque playlist a un `opensonora.json` à côté d
 ses fichiers : version du format, nom, et par morceau la position, l'état, le
 chemin, le SHA-256, l'écart de durée en secondes et les colonnes du CSV.
 
+Quand la même vidéo échoue deux fois, la demande suivante du même morceau en prend
+une autre, à condition que sa durée convienne.
+
 Un travail coupé par un arrêt du serveur reprend au redémarrage. Avec Docker,
 voir le `Dockerfile`. Tests, sans réseau : `python -m unittest discover tests`.
 

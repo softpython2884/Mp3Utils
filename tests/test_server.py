@@ -8,6 +8,8 @@ import http.client
 import json
 import os
 import signal
+import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -32,6 +34,7 @@ class Server(unittest.TestCase):
         self.dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.token = self.dir / "jeton"
         self.token.write_text(TOKEN)
+        self.said = self.enterContext(open(self.dir / "erreurs.txt", "w+"))
         self.start()
         self.addCleanup(self.stop)
 
@@ -39,7 +42,7 @@ class Server(unittest.TestCase):
         env = {**os.environ, "PYTHONPATH": str(ROOT / "tests" / "fake"), "FAKE_YTDLP_DELAY": self.delay}
         self.proc = subprocess.Popen(
             [sys.executable, str(ROOT / "mp3dl_server.py"), "--port", "0", "--out", str(self.dir / "out"), "--token-file", str(self.token)],
-            env=env, stdout=subprocess.PIPE, text=True)
+            env=env, stdout=subprocess.PIPE, stderr=self.said, text=True)
         self.port = int(self.proc.stdout.readline().split("127.0.0.1:")[1].split("/")[0])
 
     def stop(self, how=signal.SIGKILL):
@@ -127,6 +130,26 @@ class Fast(Server):
         self.wait(self.job("Marée haute"))                         # meme playlist : le manifeste est complete
         manifest = json.loads((folder / "opensonora.json").read_text())
         self.assertEqual([r["state"] for r in manifest["tracks"]], ["delivered", "done", "done"])
+
+    def test_other_video_after_refusals(self):
+        """La meme video refusee deux fois : la suivante, si sa duree convient."""
+        for _ in range(2):
+            job = self.wait(self.job("BLOQUE", "BLOQUE SEUL"))
+            self.assertEqual([(x["state"], x["code"]) for x in job["lines"]], [("error", "convert")] * 2)
+        ok, alone = self.wait(self.job("BLOQUE", "BLOQUE SEUL"))["lines"]
+        self.assertEqual((ok["state"], alone["state"]), ("done", "error"))
+        self.assertTrue(ok["source"].endswith("b"))
+
+    def test_reader_cut(self):
+        """Un lecteur tue net : aucune trace d'erreur, et le serveur continue."""
+        c = socket.create_connection(("127.0.0.1", self.port))
+        c.sendall(f"GET /v1/info HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {TOKEN}\r\n\r\n".encode())
+        c.recv(100)
+        c.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))   # coupe sans dire au revoir
+        c.close()
+        time.sleep(0.3)
+        self.assertEqual(self.ask("GET", "/v1/info")[0], 200)
+        self.assertEqual((self.dir / "erreurs.txt").read_text(), "")
 
     def test_csv(self):
         text = "Song,Artist,Duration\nUn,A,0:02\nDeux,B,0:02\nTrois,C,0:02\n"

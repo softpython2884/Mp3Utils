@@ -389,6 +389,10 @@ def pick_best_match(entries: list[dict], track: Track) -> dict | None:
     return min(usable, key=score)
 
 
+def _source(entry: dict) -> str:
+    return entry.get("webpage_url") or entry.get("original_url") or entry.get("id") or ""
+
+
 def _thumbnail_url(entry: dict) -> str | None:
     """Choisit la miniature : un JPEG direct si possible, sinon la meilleure."""
     thumbs = [t for t in (entry.get("thumbnails") or []) if t.get("url")]
@@ -452,8 +456,12 @@ class Result:
     notes: list[str] = field(default_factory=list)
 
 
-def download_track(track: Track, outdir: Path, cfg: argparse.Namespace) -> Result:
-    """Cherche le morceau sur YouTube, telecharge l'audio, ecrit les tags."""
+def download_track(track: Track, outdir: Path, cfg: argparse.Namespace, avoid: frozenset[str] = frozenset()) -> Result:
+    """Cherche le morceau sur YouTube, telecharge l'audio, ecrit les tags.
+
+    avoid : adresses deja refusees. Une autre video n'est prise que si sa duree
+    convient ; sinon on garde la meilleure, meme refusee.
+    """
     stem = safe_filename(f"{track.index:03d} - {track.label}")
     target = outdir / f"{stem}.mp3"
 
@@ -474,6 +482,10 @@ def download_track(track: Track, outdir: Path, cfg: argparse.Namespace) -> Resul
         return Result(track, "error", None, "aucun resultat YouTube")
 
     best = pick_best_match(entries, track)
+    if best and _source(best) in avoid:
+        other = pick_best_match([e for e in entries if _source(e) not in avoid], track)
+        if other and (not track.duration or abs(int(other.get("duration") or 0) - track.duration) <= DURATION_TOLERANCE):
+            best = other
     if not best:
         return Result(track, "error", None, "aucun resultat exploitable")
 
@@ -483,7 +495,7 @@ def download_track(track: Track, outdir: Path, cfg: argparse.Namespace) -> Resul
         if gap > DURATION_TOLERANCE:
             notes.append(f"ecart de duree {gap}s (CSV {track.duration}s / video {int(best['duration'])}s)")
 
-    url = best.get("webpage_url") or best.get("original_url") or best.get("id")
+    url = _source(best)
     if cfg.dry_run:
         return Result(track, "ok", target, "simulation", url, notes)
 
