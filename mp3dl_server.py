@@ -49,6 +49,8 @@ MAX_TRACKS = 200                # par travail
 MAX_BODY = 8 * 1024 * 1024
 MAX_COLUMNS = 40
 MAX_TEXT = 2000
+REFUSALS = 2                    # echecs d'une video avant d'en essayer une autre
+KEEP_REFUSED = 1000             # videos refusees gardees en memoire
 KEEP_JOBS = 50                  # travaux termines gardes en memoire
 KEEP_EVENTS = 1000              # evenements rejouables par travail
 HEARTBEAT = 15                  # secondes entre deux signes de vie
@@ -176,6 +178,7 @@ class Jobs:
         self.changed = threading.Condition()
         self.jobs: dict[str, dict] = {}
         self.events: dict[str, list[tuple[int, str, dict]]] = {}
+        self.refused: dict[str, int] = {}                    # adresse -> echecs
         self.stopping = False
         self.thread: threading.Thread | None = None
         self.state.mkdir(parents=True, exist_ok=True)
@@ -302,8 +305,13 @@ class Jobs:
         waiting.mkdir(parents=True)
         cfg = argparse.Namespace(quality="320K", key_tag="camelot", no_cover=True, overwrite=False, dry_run=False)
         try:
-            got = mp3dl.download_track(track, waiting, cfg)
+            avoid = frozenset(url for url, times in self.refused.items() if times >= REFUSALS)
+            got = mp3dl.download_track(track, waiting, cfg, avoid)
             if got.status == "error" or not got.path:
+                if got.source_url:
+                    self.refused[got.source_url] = self.refused.pop(got.source_url, 0) + 1
+                    for url in list(self.refused)[:-KEEP_REFUSED]:
+                        del self.refused[url]
                 code = next((c for start, c in CODES if got.message.startswith(start)), "internal")
                 return {"state": "error", "code": code, "message": got.message[:500], "source": got.source_url}
             tags = ID3(got.path)
@@ -480,7 +488,7 @@ class Handler(BaseHTTPRequestHandler):
             # Le corps n'a peut-etre pas ete lu : la connexion ne resservira pas.
             self.close_connection = True
             self._json(exc.status, {"code": exc.code, "message": str(exc), **exc.details})
-        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+        except (ConnectionError, TimeoutError):
             self.close_connection = True
 
     def do_GET(self) -> None:                                   # noqa: N802
@@ -538,6 +546,13 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
 
 
+class Httpd(ThreadingHTTPServer):
+    def handle_error(self, request, client_address) -> None:
+        """Un lecteur qui se ferme d'un coup n'est pas une erreur."""
+        if not isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            super().handle_error(request, client_address)
+
+
 def info(jobs: Jobs) -> dict:
     return {
         "api": API, "version": mp3dl.__version__, "maxTracks": MAX_TRACKS,
@@ -588,7 +603,7 @@ def main(argv: list[str] | None = None) -> int:
     Handler.token = read_token(cfg.token_file) if cfg.token_file else ""
     try:
         Handler.jobs = Jobs(cfg.out)
-        httpd = ThreadingHTTPServer((cfg.host, cfg.port), Handler)
+        httpd = Httpd((cfg.host, cfg.port), Handler)
     except OSError as exc:
         print(f"Impossible de demarrer : {exc}", file=sys.stderr)
         return 1
