@@ -23,12 +23,13 @@ import subprocess
 import sys
 import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 
 try:
     import yt_dlp
@@ -71,6 +72,9 @@ DURATION_TOLERANCE = 12
 #: Au-dela de cet age (jours), yt-dlp est probablement depasse par les
 #: changements de YouTube : c'est la cause d'echec la plus frequente.
 YTDLP_MAX_AGE_DAYS = 45
+
+#: Format d'un identifiant de video YouTube.
+YOUTUBE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
 
 # --------------------------------------------------------------------------
@@ -124,6 +128,7 @@ class Track:
     title: str
     artist: str
     duration: int | None             # secondes, depuis la colonne Duration
+    source: str = ""                 # identifiant d'une video YouTube choisie a la main
 
     @property
     def label(self) -> str:
@@ -389,6 +394,106 @@ def pick_best_match(entries: list[dict], track: Track) -> dict | None:
     return min(usable, key=score)
 
 
+# --------------------------------------------------------------------------
+# Recherche libre (interface web : "chercher un titre")
+# --------------------------------------------------------------------------
+
+#: Parentheses ou crochets sans valeur pour un tag : "(Official Video)",
+#: "[Lyrics]", "(Clip officiel)"... "(Radio Edit)" ou "(feat. X)" restent.
+_TITLE_NOISE = re.compile(
+    r"\s*[\(\[][^\)\]]*\b(official|officiel|officielle|video|vid[eé]o|clip|audio|"
+    r"lyrics?|paroles|visuali[sz]er|hd|hq|4k|remaster(ed)?|mv)\b[^\)\]]*[\)\]]",
+    re.IGNORECASE,
+)
+_TRAILING_NOISE = re.compile(
+    r"\s+(official\s+(music\s+)?(video|audio)|clip\s+officiel)\s*$", re.IGNORECASE)
+
+
+def guess_artist_title(video_title: str, channel: str) -> tuple[str, str]:
+    """Deduit (artiste, titre) d'une video YouTube, pour les tags et le nom.
+
+    "Daft Punk - Around The World (Official Video)" donne
+    ("Daft Punk", "Around The World"). Sans tiret, l'artiste est la chaine,
+    debarrassee des suffixes " - Topic" et "VEVO".
+    """
+    title = _TITLE_NOISE.sub("", video_title or "")
+    title = re.sub(r"\s{2,}", " ", title).strip()
+    from_channel = re.sub(r"\s*-\s*Topic$", "", (channel or "").strip())
+    from_channel = re.sub(r"\s*(VEVO|Official)$", "", from_channel, flags=re.IGNORECASE).strip()
+
+    parts = re.split(r"\s+[-–—]\s+", title, maxsplit=1)
+    if len(parts) == 2 and parts[0].strip() and parts[1].strip():
+        artist, name = parts[0].strip(), parts[1].strip()
+    else:
+        artist, name = from_channel, title
+    name = _TRAILING_NOISE.sub("", name).strip().strip("\"'«» ")
+    return artist, name or (video_title or "").strip()
+
+
+def youtube_id_from_url(text: str) -> str | None:
+    """Extrait l'identifiant d'un lien YouTube colle tel quel, sinon None.
+
+    Seuls les domaines YouTube sont reconnus : le serveur ne va jamais
+    chercher une adresse arbitraire.
+    """
+    try:
+        url = urllib.parse.urlparse(text.strip())
+    except ValueError:
+        return None
+    if url.scheme not in ("http", "https"):
+        return None
+    host = (url.hostname or "").lower().removeprefix("www.").removeprefix("m.")
+    vid = None
+    if host == "youtu.be":
+        vid = url.path.strip("/").split("/")[0]
+    elif host in ("youtube.com", "music.youtube.com"):
+        if url.path == "/watch":
+            vid = urllib.parse.parse_qs(url.query).get("v", [""])[0]
+        else:
+            m = re.match(r"^/(shorts|embed|live)/([^/?#]+)", url.path)
+            vid = m.group(2) if m else None
+    return vid if vid and YOUTUBE_ID_RE.match(vid) else None
+
+
+def _search_result(entry: dict) -> dict | None:
+    vid = entry.get("id") or ""
+    if not YOUTUBE_ID_RE.match(vid) or entry.get("live_status") == "is_live":
+        return None
+    channel = entry.get("channel") or entry.get("uploader") or ""
+    artist, title = guess_artist_title(entry.get("title") or "", channel)
+    duration = entry.get("duration")
+    return {
+        "id": vid,
+        "video_title": entry.get("title") or "",
+        "channel": channel,
+        "verified": bool(entry.get("channel_is_verified")),
+        "duration": int(duration) if duration else None,
+        "views": entry.get("view_count"),
+        "artist": artist,
+        "title": title,
+        "thumbnail": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg",
+    }
+
+
+def search_youtube(query: str, limit: int = 8) -> list[dict]:
+    """Cherche sur YouTube et renvoie des resultats prets a afficher.
+
+    La recherche est "plate" (pas d'analyse de chaque video) : quelques
+    secondes pour huit resultats. Un lien YouTube colle donne sa seule video.
+    """
+    vid = youtube_id_from_url(query)
+    if vid:
+        target = f"https://www.youtube.com/watch?v={vid}"
+        opts = build_ydl_opts(["--skip-download", "--no-playlist"])
+    else:
+        target = f"ytsearch{limit}:{query}"
+        opts = build_ydl_opts(["--skip-download", "--flat-playlist"])
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(target, download=False) or {}
+    entries = info.get("entries") if "entries" in info else [info]
+    return [r for r in (_search_result(e) for e in entries or [] if e) if r]
+
+
 def _thumbnail_url(entry: dict) -> str | None:
     """Choisit la miniature : un JPEG direct si possible, sinon la meilleure."""
     thumbs = [t for t in (entry.get("thumbnails") or []) if t.get("url")]
@@ -453,48 +558,64 @@ class Result:
 
 
 def download_track(track: Track, outdir: Path, cfg: argparse.Namespace) -> Result:
-    """Cherche le morceau sur YouTube, telecharge l'audio, ecrit les tags."""
-    stem = safe_filename(f"{track.index:03d} - {track.label}")
+    """Cherche le morceau sur YouTube, telecharge l'audio, ecrit les tags.
+
+    Si `track.source` designe une video, elle est telechargee directement :
+    c'est le cas quand l'utilisateur l'a choisie lui-meme dans l'interface.
+    """
+    # Un morceau hors CSV (index 0) n'a pas de numero de piste a afficher.
+    stem = safe_filename(f"{track.index:03d} - {track.label}" if track.index > 0 else track.label)
     target = outdir / f"{stem}.mp3"
 
     if target.exists() and not cfg.overwrite:
         return Result(track, "skip", target, "deja present")
 
-    query = f"{track.artist} - {track.title}" if track.artist else track.title
-
-    # --- recherche ------------------------------------------------------
-    try:
-        with yt_dlp.YoutubeDL(build_ydl_opts(["--skip-download"])) as ydl:
-            info = ydl.extract_info(f"ytsearch{SEARCH_RESULTS}:{query}", download=False)
-    except Exception as exc:                                   # noqa: BLE001
-        return Result(track, "error", None, f"recherche impossible : {exc}")
-
-    entries = [e for e in (info or {}).get("entries", []) if e]
-    if not entries:
-        return Result(track, "error", None, "aucun resultat YouTube")
-
-    best = pick_best_match(entries, track)
-    if not best:
-        return Result(track, "error", None, "aucun resultat exploitable")
-
     notes: list[str] = []
-    if track.duration and best.get("duration"):
-        gap = abs(int(best["duration"]) - track.duration)
-        if gap > DURATION_TOLERANCE:
-            notes.append(f"ecart de duree {gap}s (CSV {track.duration}s / video {int(best['duration'])}s)")
+    best: dict | None = None
 
-    url = best.get("webpage_url") or best.get("original_url") or best.get("id")
+    if track.source:
+        if not YOUTUBE_ID_RE.match(track.source):
+            return Result(track, "error", None, "identifiant de video invalide")
+        url = f"https://www.youtube.com/watch?v={track.source}"
+    else:
+        # --- recherche --------------------------------------------------
+        query = f"{track.artist} - {track.title}" if track.artist else track.title
+        try:
+            with yt_dlp.YoutubeDL(build_ydl_opts(["--skip-download"])) as ydl:
+                info = ydl.extract_info(f"ytsearch{SEARCH_RESULTS}:{query}", download=False)
+        except Exception as exc:                               # noqa: BLE001
+            return Result(track, "error", None, f"recherche impossible : {exc}")
+
+        entries = [e for e in (info or {}).get("entries", []) if e]
+        if not entries:
+            return Result(track, "error", None, "aucun resultat YouTube")
+
+        best = pick_best_match(entries, track)
+        if not best:
+            return Result(track, "error", None, "aucun resultat exploitable")
+
+        if track.duration and best.get("duration"):
+            gap = abs(int(best["duration"]) - track.duration)
+            if gap > DURATION_TOLERANCE:
+                notes.append(f"ecart de duree {gap}s (CSV {track.duration}s / video {int(best['duration'])}s)")
+
+        url = best.get("webpage_url") or best.get("original_url") or best.get("id")
+
     if cfg.dry_run:
         return Result(track, "ok", target, "simulation", url, notes)
 
     # --- telechargement -------------------------------------------------
     outtmpl = str(outdir / f"{stem}.%(ext)s")
-    dl_args = ["--audio-quality", cfg.quality, "-o", outtmpl]
+    dl_args = ["--audio-quality", cfg.quality, "-o", outtmpl, "--no-playlist"]
     if cfg.overwrite:
         dl_args.append("--force-overwrites")
     try:
         with yt_dlp.YoutubeDL(build_ydl_opts(dl_args)) as ydl:
-            ydl.download([url])
+            if track.source:
+                # Video choisie a la main : ses informations servent a la pochette.
+                best = ydl.extract_info(url, download=True) or {}
+            else:
+                ydl.download([url])
     except Exception as exc:                                   # noqa: BLE001
         return Result(track, "error", None, f"telechargement : {exc}", url, notes)
 

@@ -15,11 +15,19 @@ const state = {
   source: null,      // EventSource de progression
   lastOut: '',
   failures: [],
+  mode: 'csv',       // 'csv' ou 'search' : d'ou vient le dernier lot
+  lastName: '',      // dossier de sortie du dernier lot
+  lastTracks: [],    // morceaux envoyes au dernier lot (pour "reessayer")
+  results: [],       // resultats de la derniere recherche YouTube
+  searching: false,
 };
 
 /* ------------------------------------------------------------------ utils */
 
 const fmtDur = (s) => (s == null ? '—' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
+
+const fmtViews = (n) => (n == null ? ''
+  : `${new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 }).format(n)} vues`);
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) =>
@@ -243,18 +251,84 @@ function applyRange() {
   render();
 }
 
+/* ------------------------------------------------------ chercher un titre */
+
+function setYtStatus(html, isError = false) {
+  const el = $('ytStatus');
+  el.innerHTML = html;
+  el.classList.toggle('err', isError);
+  el.classList.toggle('hidden', !html);
+}
+
+async function runSearch() {
+  const q = $('ytQuery').value.trim();
+  if (!q || state.searching) return;
+  state.searching = true;
+  $('ytGo').disabled = true;
+  $('ytResults').innerHTML = '';
+  setYtStatus('<span class="st run"></span> Recherche sur YouTube…');
+  try {
+    const r = await fetch('/api/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ q }),
+    });
+    const d = await r.json();
+    if (!r.ok) return setYtStatus(esc(d.error || 'recherche impossible'), true);
+    state.results = d.results;
+    if (!d.results.length) return setYtStatus('Aucun résultat. Essayez avec l’artiste et le titre.');
+    setYtStatus('');
+    renderResults();
+  } catch (e) {
+    setYtStatus(esc(String(e)), true);
+  } finally {
+    state.searching = false;
+    $('ytGo').disabled = false;
+  }
+}
+
+function renderResults() {
+  $('ytResults').innerHTML = state.results.map((r, i) => `
+    <li class="result">
+      <div class="thumb">
+        <img src="${esc(r.thumbnail)}" alt="" loading="lazy" referrerpolicy="no-referrer">
+        ${r.duration ? `<span class="dur">${fmtDur(r.duration)}</span>` : ''}
+      </div>
+      <div class="r-body">
+        <p class="r-title" title="${esc(r.video_title)}">${esc(r.video_title)}</p>
+        <p class="r-meta">${esc(r.channel)}${r.verified ? '<span class="verified" title="Chaîne officielle">✓</span>' : ''}${r.views != null ? ` · ${fmtViews(r.views)}` : ''}</p>
+        <p class="r-tags" title="Tags et nom du fichier">→ <b>${esc(r.artist || '—')}</b> — ${esc(r.title)}</p>
+      </div>
+      <button class="btn primary" data-i="${i}">Télécharger</button>
+    </li>`).join('');
+  for (const b of $('ytResults').querySelectorAll('button')) {
+    b.onclick = () => downloadResult(state.results[Number(b.dataset.i)]);
+  }
+}
+
+function downloadResult(r) {
+  launch('generic', [{
+    n: 0, title: r.title, artist: r.artist, duration: r.duration, row: {}, source: r.id,
+  }], 'search');
+}
+
 /* --------------------------------------------------------- telechargement */
 
-async function startDownload(only) {
-  const wanted = only || [...state.selected].sort((a, b) => a - b);
+function startDownload() {
+  const wanted = [...state.selected];
   const chosen = state.tracks.filter((t) => wanted.includes(t.n));
   if (!chosen.length) return;
+  launch(state.name || 'generic', chosen.map((t) => ({
+    n: t.n, title: t.title, artist: t.artist, duration: t.duration, row: t.row,
+  })), 'csv');
+}
 
+/** Lance un lot, qu'il vienne du CSV ou de la recherche. */
+async function launch(name, tracks, mode) {
+  if (!tracks.length) return;
   const body = {
-    name: state.name || 'generic',
-    tracks: chosen.map((t) => ({
-      n: t.n, title: t.title, artist: t.artist, duration: t.duration, row: t.row,
-    })),
+    name,
+    tracks,
     quality: $('optQuality').value,
     key_tag: $('optKey').value,
     no_cover: !$('optCover').checked,
@@ -270,6 +344,9 @@ async function startDownload(only) {
   if (!r.ok) return alert(d.error || 'démarrage impossible');
 
   state.job = d.job;
+  state.mode = mode;
+  state.lastName = name;
+  state.lastTracks = tracks;
   state.lastOut = d.outdir;
   state.failures = [];
   $('log').innerHTML = '';
@@ -305,7 +382,7 @@ function listen(job) {
       const note = (e.notes && e.notes.length) ? `<span class="note" title="${esc(e.notes.join(' · '))}">⚠ durée</span>` : '';
       li.innerHTML =
         `<span class="st ${cls}">${mark}</span>` +
-        `<span class="idx">${e.n}</span>` +
+        `<span class="idx">${e.n || ''}</span>` +
         `<span class="name">${esc(e.label)}</span>` +
         note +
         `<span class="state">${esc(label)}</span>`;
@@ -403,8 +480,22 @@ function wire() {
     }
   };
 
-  $('again').onclick = () => { loadStatus(); show('stepSelect'); };
-  $('retry').onclick = () => { if (state.failures.length) startDownload(state.failures); };
+  $('again').onclick = () => {
+    loadStatus();
+    if (state.mode === 'search') {
+      show('stepPick');
+      $('ytQuery').focus();
+      $('ytQuery').select();
+    } else {
+      show('stepSelect');
+    }
+  };
+  $('retry').onclick = () => {
+    const again = state.lastTracks.filter((t) => state.failures.includes(t.n));
+    if (again.length) launch(state.lastName, again, state.mode);
+  };
+
+  $('ytForm').onsubmit = (e) => { e.preventDefault(); runSearch(); };
 }
 
 wire();

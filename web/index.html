@@ -51,6 +51,25 @@
     </div>
 
     <p id="pickError" class="error hidden"></p>
+
+    <div class="or"><span>ou</span></div>
+
+    <div class="finder">
+      <div class="finder-head">
+        <h3>Chercher un titre</h3>
+        <p class="sub">Un artiste et un titre, ou un lien YouTube collé. Le MP3 arrive dans out/generic/.</p>
+      </div>
+      <form id="ytForm" class="field big" autocomplete="off">
+        <svg class="field-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+        </svg>
+        <input type="search" id="ytQuery" placeholder="Daft Punk Around the World"
+               spellcheck="false" aria-label="Titre à chercher sur YouTube">
+        <button class="mini" type="submit" id="ytGo">Rechercher</button>
+      </form>
+      <p id="ytStatus" class="finder-status hidden" role="status"></p>
+      <ul id="ytResults" class="results"></ul>
+    </div>
   </section>
 
   <!-- ÉTAPE 2 — sélection -->

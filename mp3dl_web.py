@@ -2,8 +2,9 @@
 """
 mp3dl_web - Interface web locale pour mp3dl.
 
-Sert une page unique sur 127.0.0.1 permettant de deposer un CSV, choisir les
-morceaux et suivre les telechargements en direct. Bibliotheque standard
+Sert une page unique sur 127.0.0.1 permettant de deposer un CSV et choisir
+ses morceaux, ou de chercher un titre sur YouTube, puis de suivre les
+telechargements en direct. Bibliotheque standard
 uniquement : aucune dependance web a installer.
 
 Le serveur n'ecoute que sur la boucle locale et n'est jamais expose au reseau.
@@ -266,6 +267,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._parse_csv(raw)
         if route == "/api/download":
             return self._start_download(raw)
+        if route == "/api/search":
+            return self._search(raw)
         if route == "/api/cancel":
             job = JOBS.get(json.loads(raw or b"{}").get("job", ""))
             if job:
@@ -299,6 +302,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, {"error": "aucun morceau trouve (colonne 'Song' absente ?)"})
         self._json(200, {"name": name, "tracks": [_track_json(t) for t in tracks]})
 
+    def _search(self, raw: bytes) -> None:
+        """Recherche libre sur YouTube : texte ou lien colle."""
+        query = (json.loads(raw or b"{}").get("q") or "").strip()
+        if not query:
+            return self._json(400, {"error": "recherche vide"})
+        if len(query) > 300:
+            return self._json(400, {"error": "recherche trop longue"})
+        try:
+            results = mp3dl.search_youtube(query)
+        except Exception as exc:                                # noqa: BLE001
+            return self._json(502, {"error": f"recherche impossible : {exc}"})
+        self._json(200, {"results": results})
+
     def _start_download(self, raw: bytes) -> None:
         payload = json.loads(raw or b"{}")
         rows = payload.get("tracks") or []
@@ -316,11 +332,14 @@ class Handler(BaseHTTPRequestHandler):
                 title=r.get("title") or "",
                 artist=r.get("artist") or "",
                 duration=r.get("duration"),
+                source=str(r.get("source") or ""),
             )
             for r in rows if r.get("title")
         ]
         if not tracks:
             return self._json(400, {"error": "morceaux invalides"})
+        if any(t.source and not mp3dl.YOUTUBE_ID_RE.match(t.source) for t in tracks):
+            return self._json(400, {"error": "identifiant de video invalide"})
 
         cfg = argparse.Namespace(
             quality=payload.get("quality") or "320K",

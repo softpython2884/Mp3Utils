@@ -1,6 +1,6 @@
 # mp3dl
 
-![version](https://img.shields.io/badge/version-1.2.0-blue)
+![version](https://img.shields.io/badge/version-1.3.0-blue)
 ![licence](https://img.shields.io/badge/licence-GPL--3.0-green)
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![plateforme](https://img.shields.io/badge/plateforme-Windows%20%7C%20Linux%20%7C%20macOS%20%7C%20ChromeOS-lightgrey)
@@ -10,6 +10,7 @@ les colonnes du CSV comme métadonnées ID3 (BPM, Camelot, Energy…), lisibles 
 Rekordbox, Serato, Traktor et le matériel DJ.
 
 Interface web locale : déposez votre CSV, filtrez, sélectionnez, téléchargez.
+Ou cherchez simplement un titre par son nom.
 
 ```bash
 ./start.sh          # Linux, macOS, ChromeOS
@@ -70,6 +71,22 @@ avec *Ouvrir le dossier*, *Télécharger d'autres titres* et, en cas d'échec,
 
 Un écart de durée entre le CSV et la vidéo retenue est signalé par ⚠ sur la
 ligne concernée.
+
+### Chercher un titre, sans CSV
+
+Sous la zone de dépôt, le champ **Chercher un titre** accepte un artiste et un
+titre (`Daft Punk Around the World`) ou un lien YouTube collé tel quel.
+
+Chaque résultat affiche sa miniature, sa durée, sa chaîne (✓ si elle est
+officielle), son nombre de vues, et les tags qu'il recevra :
+`→ Daft Punk — Around The World`. Les mentions sans intérêt pour un tag
+(*Official Video*, *Lyrics*, *Clip officiel*…) sont retirées, les versions
+(*Radio Edit*, *Extended Mix*, *feat.*) conservées.
+
+Un clic sur **Télécharger** et le MP3 arrive dans `out/generic/`, nommé
+`Artiste - Titre.mp3`, en 320 kbps avec tags et pochette. C'est vous qui
+choisissez la vidéo : utile quand plusieurs versions coexistent (clip, version
+album, radio edit). *Télécharger d'autres titres* ramène à la recherche.
 
 ---
 
